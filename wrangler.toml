@@ -1,0 +1,12 @@
+name = "portfolio-api"
+main = "src/index.js"
+compatibility_date = "2026-06-24"
+
+[vars]
+CORS_ORIGIN = "http://localhost:5173,http://127.0.0.1:5173"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "portfolio-db"
+database_id = "00531b20-115f-4b84-8f28-7141e579c031"
+migrations_dir = "migrations"
