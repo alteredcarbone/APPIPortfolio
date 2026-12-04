@@ -1,7 +1,8 @@
 const STATUS_VALUES = new Set(["new", "read", "archived"]);
+const CONTACT_ADMIN_URL = "https://m-dupont.com/admin";
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     if (request.method === "OPTIONS") {
       return optionsResponse(request, env);
     }
@@ -26,12 +27,12 @@ export default {
       requireDatabase(env);
 
       if (method === "GET" && pathname === "/api/projects") {
-        return listProjects(request, env);
+        return await listProjects(request, env);
       }
 
       const projectMatch = pathname.match(/^\/api\/projects\/(\d+)$/);
       if (projectMatch && method === "GET") {
-        return getProject(Number(projectMatch[1]), request, env);
+        return await getProject(Number(projectMatch[1]), request, env);
       }
 
       if (projectMatch && method === "POST") {
@@ -40,36 +41,36 @@ export default {
 
       if (projectMatch && method === "PUT") {
         requireAdmin(request, env);
-        return updateProject(Number(projectMatch[1]), request, env);
+        return await updateProject(Number(projectMatch[1]), request, env);
       }
 
       if (projectMatch && method === "DELETE") {
         requireAdmin(request, env);
-        return archiveProject(Number(projectMatch[1]), request, env);
+        return await archiveProject(Number(projectMatch[1]), request, env);
       }
 
       if (method === "POST" && pathname === "/api/projects") {
         requireAdmin(request, env);
-        return createProject(request, env);
+        return await createProject(request, env);
       }
 
       if (method === "GET" && pathname === "/api/social-links") {
-        return listSocialLinks(request, env);
+        return await listSocialLinks(request, env);
       }
 
       if (method === "POST" && pathname === "/api/contact") {
-        return createContactMessage(request, env);
+        return await createContactMessage(request, env, ctx);
       }
 
       if (method === "GET" && pathname === "/api/contact-messages") {
         requireAdmin(request, env);
-        return listContactMessages(request, env);
+        return await listContactMessages(request, env);
       }
 
       const contactMessageMatch = pathname.match(/^\/api\/contact-messages\/(\d+)\/status$/);
       if (contactMessageMatch && method === "PATCH") {
         requireAdmin(request, env);
-        return updateContactMessageStatus(Number(contactMessageMatch[1]), request, env);
+        return await updateContactMessageStatus(Number(contactMessageMatch[1]), request, env);
       }
 
       return json({ error: "Not found" }, 404, request, env);
@@ -219,9 +220,17 @@ async function listSocialLinks(request, env) {
   return json({ socialLinks: results || [] }, 200, request, env);
 }
 
-async function createContactMessage(request, env) {
-  const payload = await readJson(request);
+async function createContactMessage(request, env, ctx) {
+  const key = request.headers.get("CF-Connecting-IP") || "unknown";
+  const { success } = await env.CONTACT_RATE_LIMITER.limit({ key });
 
+  if (!success) {
+    const response = json({ error: "Too many contact submissions" }, 429, request, env);
+    response.headers.set("Retry-After", "60");
+    return response;
+  }
+
+  const payload = await readJson(request);
   if (cleanText(payload.website, 200)) {
     return json({ ok: true }, 201, request, env);
   }
@@ -240,7 +249,32 @@ async function createContactMessage(request, env) {
     )
     .run();
 
-  return json({ ok: true, id: result.meta?.last_row_id || null }, 201, request, env);
+  const id = result.meta?.last_row_id || null;
+  if (id && env.CONTACT_EMAIL && env.CONTACT_EMAIL_FROM && env.CONTACT_EMAIL_TO) {
+    ctx.waitUntil(notifyContactMessage(env, id));
+  }
+
+  return json({ ok: true, id }, 201, request, env);
+}
+
+async function notifyContactMessage(env, id) {
+  const notice = `Le message n°${id} est disponible dans l’administration du portfolio.`;
+
+  try {
+    await env.CONTACT_EMAIL.send({
+      from: env.CONTACT_EMAIL_FROM,
+      to: env.CONTACT_EMAIL_TO,
+      subject: "Nouveau message sur ton portfolio",
+      text: `${notice}\n\n${CONTACT_ADMIN_URL}`,
+      html: `<p>${notice}</p><p><a href="${CONTACT_ADMIN_URL}">Ouvrir l’administration</a></p>`,
+    });
+  } catch (error) {
+    console.error({
+      event: "contact_notification_failed",
+      messageId: id,
+      code: error?.code || "UNKNOWN",
+    });
+  }
 }
 
 async function listContactMessages(request, env) {
@@ -397,11 +431,16 @@ async function readJson(request) {
     throw new ApiError(415, "Content-Type must be application/json");
   }
 
+  let payload;
   try {
-    return await request.json();
+    payload = await request.json();
   } catch {
     throw new ApiError(400, "Invalid JSON body");
   }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new ApiError(400, "JSON body must be an object");
+  }
+  return payload;
 }
 
 function requiredText(value, field, maxLength) {

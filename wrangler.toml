@@ -3,10 +3,23 @@ main = "src/index.js"
 compatibility_date = "2026-06-24"
 
 [vars]
-CORS_ORIGIN = "http://localhost:5173,http://127.0.0.1:5173"
+CORS_ORIGIN = "https://m-dupont.com,http://localhost:5173,http://127.0.0.1:5173"
+CONTACT_EMAIL_FROM = "portfolio@m-dupont.com"
+CONTACT_EMAIL_TO = "maximedupont464646@gmail.com"
+
+[observability.logs]
+enabled = true
 
 [[d1_databases]]
 binding = "DB"
 database_name = "portfolio-db"
 database_id = "00531b20-115f-4b84-8f28-7141e579c031"
 migrations_dir = "migrations"
+
+[[ratelimits]]
+name = "CONTACT_RATE_LIMITER"
+namespace_id = "520640381"
+simple = { limit = 5, period = 60 }
+
+[[send_email]]
+name = "CONTACT_EMAIL"

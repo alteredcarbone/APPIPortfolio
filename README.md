@@ -51,7 +51,17 @@ npm run db:migrate:local
 npm run dev
 ```
 
-Wrangler expose generalement l'API sur `http://localhost:8787`.
+Wrangler expose généralement l’API sur `http://localhost:8787`. Les tests du Worker se lancent avec `npm test`.
+
+## Formulaire de contact
+
+Le Worker applique une limite Cloudflare de cinq tentatives par minute et par adresse IP, dans chaque point de présence. Une requête refusée reçoit un statut `429` et un en-tête `Retry-After`. Le formulaire envoie aussi un champ piège `website` qui doit rester vide.
+
+Après l’enregistrement d’un message dans D1, le Worker envoie une notification avec un lien vers l’administration. Une erreur d’envoi est journalisée sous `contact_notification_failed`. Le message reste consultable dans l’administration.
+
+Pour la production, activer **Email Sending** pour `m-dupont.com` dans le tableau de bord Cloudflare et vérifier le domaine avec `npx wrangler email sending list`. Sur le plan gratuit, vérifier également l’adresse définie par `CONTACT_EMAIL_TO` comme destinataire dans le compte Cloudflare. Modifier `CONTACT_EMAIL_FROM` et `CONTACT_EMAIL_TO` dans `wrangler.toml` si nécessaire.
+
+Avec la configuration versionnée, Wrangler simule l’envoi en développement local.
 
 ## Base distante
 
