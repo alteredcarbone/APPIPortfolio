@@ -1,3 +1,5 @@
+import { createAdminSession, findAdminSession, getAdminPassword, verifyAdminPassword } from "./adminAuth.js";
+
 const STATUS_VALUES = new Set(["new", "read", "archived"]);
 const CONTACT_ADMIN_URL = "https://m-dupont.com/admin";
 
@@ -26,6 +28,20 @@ export default {
 
       requireDatabase(env);
 
+      if (method === "POST" && pathname === "/api/admin/login") {
+        return await loginAdmin(request, env);
+      }
+
+      if (pathname === "/api/admin/session" && (method === "GET" || method === "DELETE")) {
+        const session = await requireAdmin(request, env);
+        if (method === "DELETE") {
+          await env.DB.prepare("DELETE FROM admin_sessions WHERE token_hash = ?")
+            .bind(session.token_hash)
+            .run();
+        }
+        return json({ ok: true }, 200, request, env);
+      }
+
       if (method === "GET" && pathname === "/api/projects") {
         return await listProjects(request, env);
       }
@@ -40,17 +56,17 @@ export default {
       }
 
       if (projectMatch && method === "PUT") {
-        requireAdmin(request, env);
+        await requireAdmin(request, env);
         return await updateProject(Number(projectMatch[1]), request, env);
       }
 
       if (projectMatch && method === "DELETE") {
-        requireAdmin(request, env);
+        await requireAdmin(request, env);
         return await archiveProject(Number(projectMatch[1]), request, env);
       }
 
       if (method === "POST" && pathname === "/api/projects") {
-        requireAdmin(request, env);
+        await requireAdmin(request, env);
         return await createProject(request, env);
       }
 
@@ -63,13 +79,13 @@ export default {
       }
 
       if (method === "GET" && pathname === "/api/contact-messages") {
-        requireAdmin(request, env);
+        await requireAdmin(request, env);
         return await listContactMessages(request, env);
       }
 
       const contactMessageMatch = pathname.match(/^\/api\/contact-messages\/(\d+)\/status$/);
       if (contactMessageMatch && method === "PATCH") {
-        requireAdmin(request, env);
+        await requireAdmin(request, env);
         return await updateContactMessageStatus(Number(contactMessageMatch[1]), request, env);
       }
 
@@ -95,6 +111,9 @@ function apiDescription() {
       "GET /api/projects/:id",
       "GET /api/social-links",
       "POST /api/contact",
+      "POST /api/admin/login",
+      "GET /api/admin/session",
+      "DELETE /api/admin/session",
       "GET /api/contact-messages",
       "PATCH /api/contact-messages/:id/status",
       "POST /api/projects",
@@ -221,14 +240,8 @@ async function listSocialLinks(request, env) {
 }
 
 async function createContactMessage(request, env, ctx) {
-  const key = request.headers.get("CF-Connecting-IP") || "unknown";
-  const { success } = await env.CONTACT_RATE_LIMITER.limit({ key });
-
-  if (!success) {
-    const response = json({ error: "Too many contact submissions" }, 429, request, env);
-    response.headers.set("Retry-After", "60");
-    return response;
-  }
+  const limited = await rateLimitResponse(request, env, env.CONTACT_RATE_LIMITER, "Too many contact submissions");
+  if (limited) return limited;
 
   const payload = await readJson(request);
   if (cleanText(payload.website, 200)) {
@@ -498,17 +511,43 @@ function requireDatabase(env) {
   }
 }
 
-function requireAdmin(request, env) {
-  if (!env.ADMIN_API_TOKEN) {
-    throw new ApiError(503, "ADMIN_API_TOKEN is not configured");
+async function loginAdmin(request, env) {
+  const password = getAdminPassword(env);
+  if (!password) {
+    throw new ApiError(503, "Admin password is not configured");
   }
 
-  const authorization = request.headers.get("authorization") || "";
-  const expected = `Bearer ${env.ADMIN_API_TOKEN}`;
+  const limited = await rateLimitResponse(request, env, env.ADMIN_LOGIN_RATE_LIMITER, "Too many login attempts");
+  if (limited) return limited;
 
-  if (authorization !== expected) {
+  const payload = await readJson(request);
+  if (typeof payload.password !== "string" || !payload.password || payload.password.length > 256) {
+    throw new ApiError(400, "A password is required");
+  }
+  if (!await verifyAdminPassword(payload.password, password)) {
+    throw new ApiError(401, "Incorrect password");
+  }
+
+  const token = await createAdminSession(env.DB, password);
+  return json({ token }, 201, request, env);
+}
+
+async function requireAdmin(request, env) {
+  const session = await findAdminSession(env.DB, getAdminPassword(env), request.headers.get("authorization"));
+  if (!session) {
     throw new ApiError(401, "Unauthorized");
   }
+  return session;
+}
+
+async function rateLimitResponse(request, env, limiter, message) {
+  const key = request.headers.get("CF-Connecting-IP") || "unknown";
+  const { success } = await limiter.limit({ key });
+  if (success) return null;
+
+  const response = json({ error: message }, 429, request, env);
+  response.headers.set("Retry-After", "60");
+  return response;
 }
 
 function normalizePath(pathname) {
@@ -537,9 +576,14 @@ function optionsResponse(request, env) {
 }
 
 function json(body, status, request, env) {
+  const headers = corsHeaders(request, env);
+  const pathname = new URL(request.url).pathname;
+  if (pathname.startsWith("/api/admin/") || request.headers.has("authorization") || pathname.startsWith("/api/contact-messages")) {
+    headers["Cache-Control"] = "no-store";
+  }
   return Response.json(body, {
     status,
-    headers: corsHeaders(request, env),
+    headers,
   });
 }
 

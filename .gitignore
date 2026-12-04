@@ -1,3 +1,5 @@
 node_modules/
 .wrangler/
 api-dev.*.log
+.dev.vars*
+!.dev.vars.example

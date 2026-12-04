@@ -9,11 +9,9 @@ API Cloudflare Worker pour le portfolio. Elle stocke les projets, les liens soci
 - `GET /api/projects/:id`
 - `GET /api/social-links`
 - `POST /api/contact`
-- `GET /api/contact-messages` avec `Authorization: Bearer <ADMIN_API_TOKEN>`
-- `PATCH /api/contact-messages/:id/status` avec `Authorization: Bearer <ADMIN_API_TOKEN>`
-- `POST /api/projects` avec `Authorization: Bearer <ADMIN_API_TOKEN>`
-- `PUT /api/projects/:id` avec `Authorization: Bearer <ADMIN_API_TOKEN>`
-- `DELETE /api/projects/:id` avec `Authorization: Bearer <ADMIN_API_TOKEN>`
+- `POST /api/admin/login` avec le champ JSON `password`
+- `GET /api/admin/session` et `DELETE /api/admin/session` pour vérifier et révoquer une session
+- `GET /api/contact-messages`, `PATCH /api/contact-messages/:id/status` et les écritures sur `/api/projects` requièrent un jeton de session `Authorization: Bearer <jeton>` obtenu à la connexion.
 
 ## Installation
 
@@ -31,12 +29,6 @@ npx wrangler d1 create portfolio-db
 
 Copier le `database_id` obtenu dans `wrangler.toml`, a la place de `00000000-0000-0000-0000-000000000000`.
 
-Configurer les variables:
-
-```bash
-npx wrangler secret put ADMIN_API_TOKEN
-```
-
 En production, remplacer aussi `CORS_ORIGIN` dans `wrangler.toml` par l'URL du site, par exemple:
 
 ```toml
@@ -52,6 +44,18 @@ npm run dev
 ```
 
 Wrangler expose généralement l’API sur `http://localhost:8787`. Les tests du Worker se lancent avec `npm test`.
+
+## Connexion à l’administration
+
+En local, copie `.dev.vars.example` dans `.dev.vars`, renseigne `ADMIN_PASSWORD`, puis applique les migrations et démarre le Worker. Ouvre la page `/admin` du frontend et saisis ce mot de passe.
+
+En production, applique les migrations D1, déploie le Worker puis configure le mot de passe depuis le dossier `Backend`. La commande demande le secret de façon interactive.
+
+```bash
+npx wrangler secret put ADMIN_PASSWORD
+```
+
+Le Worker accepte l’ancien secret `ADMIN_API_TOKEN` comme mot de passe tant que `ADMIN_PASSWORD` est absent. Le navigateur conserve seulement un jeton de session dans l’onglet. La session expire au bout de huit heures ou dès la déconnexion. Un changement de mot de passe invalide les sessions existantes.
 
 ## Formulaire de contact
 
