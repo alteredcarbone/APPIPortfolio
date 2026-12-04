@@ -3,7 +3,7 @@ main = "src/index.js"
 compatibility_date = "2026-06-24"
 
 [vars]
-CORS_ORIGIN = "https://m-dupont.com,http://localhost:5173,http://127.0.0.1:5173"
+CORS_ORIGIN = "https://m-dupont.com,https://www.m-dupont.com,http://localhost:5173,http://127.0.0.1:5173"
 CONTACT_EMAIL_FROM = "portfolio@m-dupont.com"
 CONTACT_EMAIL_TO = "maximedupont464646@gmail.com"
 

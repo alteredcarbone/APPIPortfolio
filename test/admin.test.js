@@ -98,6 +98,24 @@ test("une tentative invalide, limitée ou sans secret ne crée pas de session", 
   assert.equal(sqlite.prepare("SELECT count(*) AS total FROM admin_sessions").get().total, 0);
 });
 
+test("la connexion identifie un Worker sans la configuration de limitation", async (t) => {
+  const { login, env } = adminFixture(t);
+  delete env.ADMIN_LOGIN_RATE_LIMITER;
+
+  const response = await login();
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).details.code, "ADMIN_RATE_LIMITER_MISSING");
+});
+
+test("la connexion identifie une base D1 sans migration de sessions", async (t) => {
+  const { login, sqlite } = adminFixture(t);
+  sqlite.exec("DROP TABLE admin_sessions");
+
+  const response = await login();
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).details.code, "ADMIN_MIGRATION_REQUIRED");
+});
+
 test("le renouvellement retire les sessions expirées et un nouveau mot de passe invalide les anciennes", async (t) => {
   const { call, login, sqlite, env } = adminFixture(t);
   const { token: expiredToken } = await (await login()).json();

@@ -95,6 +95,16 @@ export default {
         return json(error.toResponseBody(), error.status, request, env);
       }
 
+      const missingSessionTable = [error?.message, error?.cause?.message].some(
+        (message) => typeof message === "string" && /\bno such table:\s*(?:\w+\.)?admin_sessions\b/i.test(message)
+      );
+      if (missingSessionTable) {
+        return json({
+          error: "Admin sessions migration required",
+          details: { code: "ADMIN_MIGRATION_REQUIRED" },
+        }, 503, request, env);
+      }
+
       console.error(error);
       return json({ error: "Internal server error" }, 500, request, env);
     }
@@ -515,6 +525,9 @@ async function loginAdmin(request, env) {
   const password = getAdminPassword(env);
   if (!password) {
     throw new ApiError(503, "Admin password is not configured");
+  }
+  if (!env.ADMIN_LOGIN_RATE_LIMITER) {
+    throw new ApiError(503, "Admin rate limiter is not configured", { code: "ADMIN_RATE_LIMITER_MISSING" });
   }
 
   const limited = await rateLimitResponse(request, env, env.ADMIN_LOGIN_RATE_LIMITER, "Too many login attempts");
